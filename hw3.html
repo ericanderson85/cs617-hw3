@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Boston's Crime Clock</title>
+    <script src="https://cdn.plot.ly/plotly-2.35.3.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family:
+          "Segoe UI",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        background: #0f1117;
+        color: #c9d1d9;
+        line-height: 1.6;
+      }
+      .container {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 2.5rem 1.5rem 4rem;
+      }
+      h1 {
+        font-size: 2.2rem;
+        font-weight: 700;
+        color: #e6edf3;
+        margin-bottom: 0.3rem;
+      }
+      .subtitle {
+        font-size: 1.05rem;
+        color: #7d8590;
+        margin-bottom: 2rem;
+      }
+      .narrative {
+        font-size: 0.95rem;
+        color: #9aa5b1;
+        margin-bottom: 1.5rem;
+        max-width: 720px;
+      }
+      .narrative strong {
+        color: #e6edf3;
+      }
+      .chart-box {
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 10px;
+        padding: 1.2rem 1rem 0.5rem;
+        margin-bottom: 2rem;
+      }
+      h2 {
+        font-size: 1.15rem;
+        font-weight: 600;
+        color: #e6edf3;
+        margin-bottom: 0.25rem;
+      }
+      .chart-desc {
+        font-size: 0.85rem;
+        color: #7d8590;
+        margin-bottom: 0.8rem;
+      }
+      .source {
+        font-size: 0.75rem;
+        color: #484f58;
+        margin-top: 1rem;
+        text-align: center;
+      }
+      .source a {
+        color: #58a6ff;
+        text-decoration: none;
+      }
+      .source a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Boston's Crime Clock</h1>
+      <p class="subtitle">
+        How different crimes follow different daily rhythms. Boston PD incident
+        data, 2023-2026
+      </p>
+
+      <p class="narrative">
+        Analyzing over 250,000 incident reports from the Boston Police
+        Department reveals that each category of crime has a distinct daily
+        rhythm. Shoplifting peaks during retail hours, and drug offenses around
+        midnight. The two charts below show these rhythms, first across crime
+        types, then across neighborhoods.
+      </p>
+
+      <div class="chart-box">
+        <div id="chart1"></div>
+      </div>
+
+      <p class="narrative">
+        The chart above shows how dramatically the curves diverge.
+        <strong>Shoplifting</strong> (orange) is almost entirely a daytime
+        phenomenon, peaking around 12-3 PM when stores are busiest.
+        <strong>Drug offenses</strong>
+        (red) spike sharply at midnight and then nearly vanish during the
+        early-morning hours.
+        <strong>Simple assaults</strong> (green) build steadily through the day
+        and crest late at night. Meanwhile,
+        <strong>medical assists</strong> (blue) track closely with waking hours,
+        rising after 7 AM and tapering after dinner.
+      </p>
+
+      <div class="chart-box">
+        <h2>Crime Density by District and Hour</h2>
+        <p class="chart-desc">
+          Each row is a Boston police district. Darker cells indicate more
+          incidents at that hour. Downtown (D4, A1) stays active well into the
+          night; residential areas quiet down by midnight.
+        </p>
+        <div id="chart2"></div>
+      </div>
+
+      <p class="narrative">
+        The heatmap reveals that <strong>D4 — South End</strong> and
+        <strong>A1 — Downtown</strong> carry the heaviest late-night load,
+        driven by nightlife and the concentration of bars and entertainment
+        venues. In contrast, <strong>A15 — Charlestown</strong> and
+        <strong>E5 — West Roxbury</strong>, primarily residential neighborhoods,
+        see activity drop off steeply after 10 PM.
+      </p>
+
+      <p class="source">
+        Data:
+        <a
+          href="https://data.boston.gov/dataset/crime-incident-reports-august-2015-to-date-source-new-system"
+          target="_blank"
+        >
+          Boston Police Department — Crime Incident Reports</a
+        >
+        via data.boston.gov
+      </p>
+    </div>
+
+    <script>
+      const HOUR_LABELS = [
+        "12 AM",
+        "1 AM",
+        "2 AM",
+        "3 AM",
+        "4 AM",
+        "5 AM",
+        "6 AM",
+        "7 AM",
+        "8 AM",
+        "9 AM",
+        "10 AM",
+        "11 AM",
+        "12 PM",
+        "1 PM",
+        "2 PM",
+        "3 PM",
+        "4 PM",
+        "5 PM",
+        "6 PM",
+        "7 PM",
+        "8 PM",
+        "9 PM",
+        "10 PM",
+        "11 PM",
+      ];
+
+      const COLORS = {
+        "Drug Offenses": "#f85149",
+        "Investigate Person": "#a371f7",
+        "Medical Assist": "#58a6ff",
+        Shoplifting: "#d29922",
+        "Simple Assault": "#3fb950",
+        Vandalism: "#db61a2",
+      };
+
+      const LAYOUT_BASE = {
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "rgba(0,0,0,0)",
+        font: {
+          family: "'Segoe UI', system-ui, sans-serif",
+          color: "#c9d1d9",
+          size: 12,
+        },
+        margin: { l: 60, r: 20, t: 10, b: 50 },
+        hovermode: "x unified",
+      };
+
+      async function loadJSON(path) {
+        const resp = await fetch(path);
+        return resp.json();
+      }
+
+      async function drawChart1() {
+        const data = await loadJSON("crime_by_hour.json");
+
+        const byType = {};
+        data.forEach((d) => {
+          if (!byType[d.crime_type])
+            byType[d.crime_type] = { hours: [], pcts: [], counts: [] };
+          byType[d.crime_type].hours.push(d.hour);
+          byType[d.crime_type].pcts.push(d.pct);
+          byType[d.crime_type].counts.push(d.count);
+        });
+
+        const traces = Object.keys(byType)
+          .sort()
+          .map((type) => {
+            const b = byType[type];
+            return {
+              x: b.hours.map((h) => HOUR_LABELS[h]),
+              y: b.pcts,
+              customdata: b.counts,
+              name: type,
+              type: "scatter",
+              mode: "lines+markers",
+              marker: { size: 5 },
+              line: { width: 2.5, color: COLORS[type], shape: "spline" },
+              hovertemplate:
+                "%{y:.1f}% (%{customdata} incidents)<extra>" +
+                type +
+                "</extra>",
+            };
+          });
+
+        const layout = {
+          ...LAYOUT_BASE,
+          height: 380,
+          xaxis: {
+            title: { text: "Hour of Day", standoff: 10 },
+            tickangle: -45,
+            gridcolor: "#21262d",
+            tickfont: { size: 10 },
+          },
+          yaxis: {
+            title: { text: "% of Crime Type Total", standoff: 8 },
+            gridcolor: "#21262d",
+            ticksuffix: "%",
+          },
+          legend: {
+            orientation: "h",
+            y: -0.35,
+            x: 0.5,
+            xanchor: "center",
+            font: { size: 11 },
+          },
+        };
+
+        Plotly.newPlot("chart1", traces, layout, {
+          responsive: true,
+          displayModeBar: false,
+        });
+      }
+
+      async function drawChart2() {
+        const data = await loadJSON("district_by_hour.json");
+
+        const districts = [...new Set(data.map((d) => d.district))]
+          .sort()
+          .reverse();
+        const hours = Array.from({ length: 24 }, (_, i) => i);
+
+        const lookup = {};
+        data.forEach((d) => {
+          lookup[d.district + "|" + d.hour] = d.count;
+        });
+
+        const z = districts.map((dist) =>
+          hours.map((h) => lookup[dist + "|" + h] || 0),
+        );
+
+        const trace = {
+          x: hours.map((h) => HOUR_LABELS[h]),
+          y: districts,
+          z: z,
+          type: "heatmap",
+          colorscale: [
+            [0, "#0d1117"],
+            [0.15, "#161b22"],
+            [0.35, "#1f4a6e"],
+            [0.55, "#2a7ab5"],
+            [0.75, "#58a6ff"],
+            [1, "#a5d6ff"],
+          ],
+          hovertemplate: "%{y}<br>%{x}: %{z} incidents<extra></extra>",
+          colorbar: {
+            title: { text: "Incidents", side: "right", font: { size: 11 } },
+            thickness: 12,
+            len: 0.9,
+            tickfont: { size: 10 },
+          },
+        };
+
+        const layout = {
+          ...LAYOUT_BASE,
+          height: 440,
+          margin: { l: 150, r: 80, t: 10, b: 60 },
+          xaxis: {
+            title: { text: "Hour of Day", standoff: 10 },
+            tickangle: -45,
+            tickfont: { size: 10 },
+          },
+          yaxis: {
+            tickfont: { size: 11 },
+            automargin: true,
+          },
+        };
+
+        Plotly.newPlot("chart2", [trace], layout, {
+          responsive: true,
+          displayModeBar: false,
+        });
+      }
+
+      drawChart1();
+      drawChart2();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Boston's Crime Clock — Interactive</title>
+    <script src="https://cdn.plot.ly/plotly-2.35.3.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family:
+          "Segoe UI",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        background: #0f1117;
+        color: #c9d1d9;
+        line-height: 1.6;
+      }
+      .container {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 2.5rem 1.5rem 4rem;
+      }
+      h1 {
+        font-size: 2.2rem;
+        font-weight: 700;
+        color: #e6edf3;
+        margin-bottom: 0.3rem;
+      }
+      .subtitle {
+        font-size: 1.05rem;
+        color: #7d8590;
+        margin-bottom: 2rem;
+      }
+      .narrative {
+        font-size: 0.95rem;
+        color: #9aa5b1;
+        margin-bottom: 1.5rem;
+        max-width: 720px;
+      }
+      .narrative strong {
+        color: #e6edf3;
+      }
+      .chart-box {
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 10px;
+        padding: 1.2rem 1rem 0.5rem;
+        margin-bottom: 2rem;
+      }
+      h2 {
+        font-size: 1.15rem;
+        font-weight: 600;
+        color: #e6edf3;
+        margin-bottom: 0.25rem;
+      }
+      .chart-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .chart-desc {
+        font-size: 0.85rem;
+        color: #7d8590;
+        margin-bottom: 0.8rem;
+      }
+      .selection-badge {
+        display: inline-block;
+        font-size: 0.8rem;
+        font-weight: 600;
+        padding: 0.15rem 0.65rem;
+        border-radius: 999px;
+        background: #1f6feb;
+        color: #e6edf3;
+        transition: opacity 0.2s;
+      }
+      .selection-badge.muted {
+        background: #30363d;
+        color: #7d8590;
+      }
+      #resetBtn {
+        font-size: 0.78rem;
+        padding: 0.2rem 0.7rem;
+        border-radius: 6px;
+        border: 1px solid #30363d;
+        background: #21262d;
+        color: #c9d1d9;
+        cursor: pointer;
+        transition: background 0.15s;
+        display: none;
+      }
+      #resetBtn:hover {
+        background: #30363d;
+      }
+      .source {
+        font-size: 0.75rem;
+        color: #484f58;
+        margin-top: 1rem;
+        text-align: center;
+      }
+      .source a {
+        color: #58a6ff;
+        text-decoration: none;
+      }
+      .source a:hover {
+        text-decoration: underline;
+      }
+      .hint {
+        font-size: 0.78rem;
+        color: #58a6ff;
+        margin-bottom: 0.6rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Boston's Crime Clock</h1>
+      <p class="subtitle">Click a district to investigate</p>
+
+      <p class="narrative">
+        This linked dashboard lets you explore how Boston's crime rhythms change
+        <strong>from neighborhood to neighborhood</strong>.
+      </p>
+
+      <div class="chart-box">
+        <div class="chart-header">
+          <div>
+            <h2>Crime Density by District and Hour</h2>
+            <p class="hint">Click a district row to investigate</p>
+          </div>
+          <button id="resetBtn" onclick="resetSelection()">
+            Reset to All Districts
+          </button>
+        </div>
+        <div id="heatmap"></div>
+      </div>
+
+      <div class="chart-box">
+        <div class="chart-header">
+          <h2>Daily Rhythm by Crime Type</h2>
+          <span id="badge1" class="selection-badge muted">All Districts</span>
+        </div>
+        <p class="chart-desc">
+          Each line shows what share of that crime type's total incidents fall
+          at a given hour.
+        </p>
+        <div id="lineChart"></div>
+      </div>
+
+      <p class="source">
+        Data:
+        <a
+          href="https://data.boston.gov/dataset/crime-incident-reports-august-2015-to-date-source-new-system"
+          target="_blank"
+        >
+          Boston Police Department — Crime Incident Reports</a
+        >
+        via data.boston.gov
+      </p>
+    </div>
+
+    <script>
+      const HOUR_LABELS = [
+        "12a",
+        "1a",
+        "2a",
+        "3a",
+        "4a",
+        "5a",
+        "6a",
+        "7a",
+        "8a",
+        "9a",
+        "10a",
+        "11a",
+        "12p",
+        "1p",
+        "2p",
+        "3p",
+        "4p",
+        "5p",
+        "6p",
+        "7p",
+        "8p",
+        "9p",
+        "10p",
+        "11p",
+      ];
+
+      const COLORS = {
+        "Drug Offenses": "#f85149",
+        "Investigate Person": "#a371f7",
+        "Medical Assist": "#58a6ff",
+        Shoplifting: "#d29922",
+        "Simple Assault": "#3fb950",
+        Vandalism: "#db61a2",
+      };
+
+      const CRIME_ORDER = [
+        "Drug Offenses",
+        "Investigate Person",
+        "Medical Assist",
+        "Shoplifting",
+        "Simple Assault",
+        "Vandalism",
+      ];
+
+      const LAYOUT_BASE = {
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "rgba(0,0,0,0)",
+        font: {
+          family: "'Segoe UI', system-ui, sans-serif",
+          color: "#c9d1d9",
+          size: 12,
+        },
+      };
+
+      let allData = [];
+      let districtHourData = [];
+      let selectedDistrict = null;
+
+      async function main() {
+        const [raw3, rawDH] = await Promise.all([
+          fetch("crime_district_hour.json").then((r) => r.json()),
+          fetch("district_by_hour.json").then((r) => r.json()),
+        ]);
+        allData = raw3;
+        districtHourData = rawDH;
+
+        drawHeatmap();
+        drawLineChart(null);
+      }
+
+      /* ---- HEATMAP ---- */
+
+      function drawHeatmap() {
+        const districts = [...new Set(districtHourData.map((d) => d.district))]
+          .sort()
+          .reverse();
+        const hours = Array.from({ length: 24 }, (_, i) => i);
+        const lookup = {};
+        districtHourData.forEach((d) => {
+          lookup[d.district + "|" + d.hour] = d.count;
+        });
+
+        const z = districts.map((dist) =>
+          hours.map((h) => lookup[dist + "|" + h] || 0),
+        );
+
+        const trace = {
+          x: hours.map((h) => HOUR_LABELS[h]),
+          y: districts,
+          z: z,
+          type: "heatmap",
+          colorscale: [
+            [0, "#0d1117"],
+            [0.15, "#161b22"],
+            [0.35, "#1f4a6e"],
+            [0.55, "#2a7ab5"],
+            [0.75, "#58a6ff"],
+            [1, "#a5d6ff"],
+          ],
+          hovertemplate: "%{y}<br>%{x}: %{z} incidents<extra></extra>",
+          colorbar: {
+            title: { text: "Incidents", side: "right", font: { size: 11 } },
+            thickness: 12,
+            len: 0.9,
+            tickfont: { size: 10 },
+          },
+        };
+
+        const layout = {
+          ...LAYOUT_BASE,
+          height: 400,
+          margin: { l: 150, r: 80, t: 10, b: 50 },
+          xaxis: {
+            title: { text: "Hour of Day", standoff: 8 },
+            tickangle: -45,
+            tickfont: { size: 10 },
+          },
+          yaxis: { tickfont: { size: 11 }, automargin: true },
+          hovermode: "closest",
+        };
+
+        Plotly.newPlot("heatmap", [trace], layout, {
+          responsive: true,
+          displayModeBar: false,
+        });
+
+        document
+          .getElementById("heatmap")
+          .on("plotly_click", function (eventData) {
+            if (!eventData.points.length) return;
+            const district = eventData.points[0].y;
+            if (selectedDistrict === district) {
+              resetSelection();
+            } else {
+              selectDistrict(district);
+            }
+          });
+      }
+
+      /* ---- SELECTION ---- */
+
+      function selectDistrict(district) {
+        selectedDistrict = district;
+        updateBadges(district);
+        highlightHeatmapRow(district);
+        drawLineChart(district);
+        document.getElementById("resetBtn").style.display = "inline-block";
+      }
+
+      function resetSelection() {
+        selectedDistrict = null;
+        updateBadges(null);
+        highlightHeatmapRow(null);
+        drawLineChart(null);
+        document.getElementById("resetBtn").style.display = "none";
+      }
+
+      function updateBadges(district) {
+        const label = district || "All Districts";
+        const cls = district ? "selection-badge" : "selection-badge muted";
+        document.getElementById("badge1").textContent = label;
+        document.getElementById("badge1").className = cls;
+      }
+
+      function highlightHeatmapRow(district) {
+        const hm = document.getElementById("heatmap");
+        const districts = [...new Set(districtHourData.map((d) => d.district))]
+          .sort()
+          .reverse();
+
+        if (!district) {
+          Plotly.relayout(hm, { shapes: [] });
+          return;
+        }
+
+        const idx = districts.indexOf(district);
+        if (idx < 0) return;
+
+        Plotly.relayout(hm, {
+          shapes: [
+            {
+              type: "rect",
+              xref: "paper",
+              x0: 0,
+              x1: 1,
+              yref: "y",
+              y0: idx - 0.5,
+              y1: idx + 0.5,
+              line: { color: "#f0f6fc", width: 2 },
+              fillcolor: "rgba(255,255,255,0.06)",
+            },
+          ],
+        });
+      }
+
+      /* ---- LINE CHART ---- */
+
+      function aggregateForLine(district) {
+        const src = district
+          ? allData.filter((d) => d.district === district)
+          : allData;
+
+        const byType = {};
+        src.forEach((d) => {
+          if (!byType[d.crime_type]) byType[d.crime_type] = {};
+          byType[d.crime_type][d.hour] =
+            (byType[d.crime_type][d.hour] || 0) + d.count;
+        });
+
+        return byType;
+      }
+
+      function drawLineChart(district) {
+        const byType = aggregateForLine(district);
+
+        const traces = CRIME_ORDER.map((type) => {
+          const hourMap = byType[type] || {};
+          const counts = Array.from({ length: 24 }, (_, h) => hourMap[h] || 0);
+          const total = counts.reduce((a, b) => a + b, 0);
+          const pcts = counts.map((c) =>
+            total > 0 ? +((c / total) * 100).toFixed(2) : 0,
+          );
+
+          return {
+            x: HOUR_LABELS,
+            y: pcts,
+            customdata: counts,
+            name: type,
+            type: "scatter",
+            mode: "lines+markers",
+            marker: { size: 5 },
+            line: { width: 2.5, color: COLORS[type], shape: "spline" },
+            hovertemplate:
+              "%{y:.1f}% (%{customdata})<extra>" + type + "</extra>",
+          };
+        });
+
+        const layout = {
+          ...LAYOUT_BASE,
+          height: 380,
+          margin: { l: 55, r: 20, t: 10, b: 55 },
+          xaxis: {
+            title: { text: "Hour of Day", standoff: 10 },
+            tickangle: -45,
+            gridcolor: "#21262d",
+            tickfont: { size: 10 },
+          },
+          yaxis: {
+            title: { text: "% of Crime Type Total", standoff: 8 },
+            gridcolor: "#21262d",
+            ticksuffix: "%",
+            tickfont: { size: 10 },
+          },
+          legend: {
+            orientation: "h",
+            y: -0.35,
+            x: 0.5,
+            xanchor: "center",
+            font: { size: 11 },
+          },
+          hovermode: "x unified",
+        };
+
+        Plotly.react("lineChart", traces, layout, {
+          responsive: true,
+          displayModeBar: false,
+        });
+      }
+
+      main();
+    </script>
+  </body>
+</html>
